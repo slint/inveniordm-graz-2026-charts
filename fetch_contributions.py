@@ -29,6 +29,7 @@ SEARCH_DELAY_S = 2.5  # between search calls (GitHub caps at 30/min)
 
 # ── GraphQL helpers ─────────────────────────────────────────────────
 
+
 def gh_graphql(query):
     proc = subprocess.run(
         ["gh", "api", "graphql", "-f", f"query={query}"],
@@ -61,6 +62,7 @@ def log(msg):
 
 
 # ── Date windows ────────────────────────────────────────────────────
+
 
 def monthly_windows(start, end):
     """Split [start, end] into per-calendar-month windows."""
@@ -123,6 +125,7 @@ def fetch_search(query_str, fragment):
 
 # ── User resolution ─────────────────────────────────────────────────
 
+
 def resolve_users(logins):
     """Batch-resolve user profiles (20 per GraphQL call)."""
     users = {}
@@ -163,6 +166,7 @@ def resolve_users(logins):
 
 
 # ── Main ────────────────────────────────────────────────────────────
+
 
 def main():
     OUTPUT_DIR.mkdir(exist_ok=True)
@@ -212,7 +216,9 @@ def main():
         pr_f.close()
         issue_f.close()
 
-    log(f"\nCollected {pr_count} PRs + {issue_count} issues from {len(authors)} authors\n")
+    log(
+        f"\nCollected {pr_count} PRs + {issue_count} issues from {len(authors)} authors\n"
+    )
 
     # Filter bots before resolving
     authors = {a for a in authors if "[bot]" not in a and a != "ghost"}
@@ -225,7 +231,9 @@ def main():
     log(f"\nDone — output in {OUTPUT_DIR}/")
     log(f"  prs.jsonl    {pr_count} PRs")
     log(f"  issues.jsonl {issue_count} issues")
-    log(f"  users.json   {len(users)} resolved users ({len(authors) - len(users)} failed)")
+    log(
+        f"  users.json   {len(users)} resolved users ({len(authors) - len(users)} failed)"
+    )
 
 
 if __name__ == "__main__":

@@ -278,8 +278,14 @@ def main():
             db.execute(
                 "INSERT OR IGNORE INTO prs (repo, number, author, created_at, merged_at, state) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
-                (repo, pr["number"], author, pr.get("createdAt"),
-                 pr.get("mergedAt"), pr.get("state")),
+                (
+                    repo,
+                    pr["number"],
+                    author,
+                    pr.get("createdAt"),
+                    pr.get("mergedAt"),
+                    pr.get("state"),
+                ),
             )
         print(f"  prs:    {len(prs)}")
 
@@ -294,8 +300,14 @@ def main():
             db.execute(
                 "INSERT OR IGNORE INTO issues (repo, number, author, created_at, closed_at, state) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
-                (repo, issue["number"], author, issue.get("createdAt"),
-                 issue.get("closedAt"), issue.get("state")),
+                (
+                    repo,
+                    issue["number"],
+                    author,
+                    issue.get("createdAt"),
+                    issue.get("closedAt"),
+                    issue.get("state"),
+                ),
             )
         print(f"  issues: {len(issues)}")
 

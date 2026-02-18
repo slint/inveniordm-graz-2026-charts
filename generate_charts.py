@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Generate contribution charts for the Invenio Partners Workshop."""
 
+import shutil
 import sqlite3
 from collections import defaultdict
 from pathlib import Path
@@ -24,9 +25,18 @@ LIGHT_GRAY = "#E0E0E0"
 DARK_GRAY = "#555555"
 
 AFFILIATION_COLORS = [
-    "#E8590C", "#2B8A3E", "#7048E8", "#D6336C", "#1098AD",
-    "#E67700", "#5C940D", "#862E9C", "#495057", "#0B7285",
-    "#C92A2A", "#364FC7",
+    "#E8590C",
+    "#2B8A3E",
+    "#7048E8",
+    "#D6336C",
+    "#1098AD",
+    "#E67700",
+    "#5C940D",
+    "#862E9C",
+    "#495057",
+    "#0B7285",
+    "#C92A2A",
+    "#364FC7",
 ]
 
 
@@ -42,6 +52,7 @@ def savefig(fig, name):
 
 
 # ── Queries ─────────────────────────────────────────────────────────
+
 
 def query_monthly_cern_vs_community(db, pr_only=False):
     type_filter = "AND c.type = 'pr'" if pr_only else ""
@@ -144,7 +155,7 @@ def query_type_breakdown_yearly(db):
 
 def query_merged_closed_yearly(db):
     """Merged PRs and closed issues per year, CERN vs Community."""
-    rows = db.execute(f"""
+    rows = db.execute("""
         SELECT SUBSTR(p.merged_at, 1, 4) AS year,
                CASE WHEN u.affiliation = 'CERN' THEN 'CERN' ELSE 'Community' END AS grp,
                COUNT(*) AS cnt
@@ -159,7 +170,7 @@ def query_merged_closed_yearly(db):
     for year, grp, cnt in rows:
         merged[year][grp] = cnt
 
-    rows2 = db.execute(f"""
+    rows2 = db.execute("""
         SELECT SUBSTR(i.closed_at, 1, 4) AS year,
                CASE WHEN u.affiliation = 'CERN' THEN 'CERN' ELSE 'Community' END AS grp,
                COUNT(*) AS cnt
@@ -180,7 +191,8 @@ def query_merged_closed_yearly(db):
 
 def query_top_affiliations(db, limit=12, pr_only=False):
     type_filter = "AND c.type = 'pr'" if pr_only else ""
-    rows = db.execute(f"""
+    rows = db.execute(
+        f"""
         SELECT u.affiliation, COUNT(*) AS total,
                SUM(CASE WHEN c.type = 'pr' THEN 1 ELSE 0 END) AS prs,
                SUM(CASE WHEN c.type = 'issue' THEN 1 ELSE 0 END) AS issues,
@@ -193,7 +205,9 @@ def query_top_affiliations(db, limit=12, pr_only=False):
         GROUP BY u.affiliation
         ORDER BY total DESC
         LIMIT ?
-    """, (limit,)).fetchall()
+    """,
+        (limit,),
+    ).fetchall()
     return rows
 
 
@@ -216,22 +230,28 @@ def query_monthly_cumulative_by_affiliation(db, top_n=10, pr_only=False):
     """Monthly cumulative contributions per affiliation (for bar chart race)."""
     type_filter = "AND c.type = 'pr'" if pr_only else ""
     # Get top affiliations overall
-    top = db.execute(f"""
+    top = db.execute(
+        f"""
         SELECT u.affiliation, COUNT(*) AS total
         FROM contributions c JOIN users u ON c.author = u.login
         WHERE u.affiliation IS NOT NULL AND u.affiliation != 'bot'
           {NO_CUTOFF} {type_filter}
         GROUP BY u.affiliation ORDER BY total DESC LIMIT ?
-    """, (top_n,)).fetchall()
+    """,
+        (top_n,),
+    ).fetchall()
     top_names = [r[0] for r in top]
 
-    rows = db.execute(f"""
+    rows = db.execute(
+        f"""
         SELECT SUBSTR(c.created_at, 1, 7) AS month, u.affiliation, COUNT(*) AS cnt
         FROM contributions c JOIN users u ON c.author = u.login
-        WHERE u.affiliation IN ({','.join('?' * len(top_names))})
+        WHERE u.affiliation IN ({",".join("?" * len(top_names))})
           {NO_CUTOFF} {type_filter}
         GROUP BY month, u.affiliation ORDER BY month
-    """, top_names).fetchall()
+    """,
+        top_names,
+    ).fetchall()
 
     monthly = defaultdict(lambda: defaultdict(int))
     for month, aff, cnt in rows:
@@ -250,6 +270,7 @@ def query_monthly_cumulative_by_affiliation(db, top_n=10, pr_only=False):
 
 # ── Charts ──────────────────────────────────────────────────────────
 
+
 def chart_stacked_area(db, pr_only=False):
     """1. CERN vs Community stacked area chart (monthly)."""
     suffix = "_prs" if pr_only else ""
@@ -261,20 +282,40 @@ def chart_stacked_area(db, pr_only=False):
 
     fig, ax = plt.subplots(figsize=(14, 6))
     x = np.arange(len(months))
-    ax.fill_between(x, 0, community, alpha=0.85, color=COMMUNITY_ORANGE, label="Community")
-    ax.fill_between(x, community, [c + cm for c, cm in zip(cern, community)],
-                    alpha=0.85, color=CERN_BLUE, label="CERN")
+    ax.fill_between(
+        x, 0, community, alpha=0.85, color=COMMUNITY_ORANGE, label="Community"
+    )
+    ax.fill_between(
+        x,
+        community,
+        [c + cm for c, cm in zip(cern, community)],
+        alpha=0.85,
+        color=CERN_BLUE,
+        label="CERN",
+    )
 
     # Label every January
     jan_indices = [i for i, m in enumerate(months) if m.endswith("-01")]
     ax.set_xticks(jan_indices)
     ax.set_xticklabels([months[i][:4] for i in jan_indices], fontsize=11)
-    ax.set_ylabel("PRs per month" if pr_only else "Contributions per month", fontsize=12)
-    fig.suptitle("Five Years of Contributions" + (" (PRs)" if pr_only else ""),
-                 fontsize=16, fontweight="bold", y=1.02)
-    ax.set_title("Monthly pull requests from CERN and the community" if pr_only else
-                 "Monthly PRs and issues from CERN and the community",
-                 fontsize=11, color=DARK_GRAY, style="italic", pad=12)
+    ax.set_ylabel(
+        "PRs per month" if pr_only else "Contributions per month", fontsize=12
+    )
+    fig.suptitle(
+        "Five Years of Contributions" + (" (PRs)" if pr_only else ""),
+        fontsize=16,
+        fontweight="bold",
+        y=1.02,
+    )
+    ax.set_title(
+        "Monthly pull requests from CERN and the community"
+        if pr_only
+        else "Monthly PRs and issues from CERN and the community",
+        fontsize=11,
+        color=DARK_GRAY,
+        style="italic",
+        pad=12,
+    )
     ax.legend(loc="upper left", fontsize=12)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
@@ -301,20 +342,35 @@ def chart_community_share(db, pr_only=False):
     fig, ax = plt.subplots(figsize=(14, 5))
     x = np.arange(len(months))
     ax.plot(x, pct, color=COMMUNITY_ORANGE, linewidth=0.8, alpha=0.35)
-    ax.plot(x_smooth, pct_smooth, color=COMMUNITY_ORANGE, linewidth=2.5,
-            label="3-month rolling avg")
+    ax.plot(
+        x_smooth,
+        pct_smooth,
+        color=COMMUNITY_ORANGE,
+        linewidth=2.5,
+        label="3-month rolling avg",
+    )
     ax.fill_between(x, 0, pct, alpha=0.1, color=COMMUNITY_ORANGE)
 
     jan_indices = [i for i, m in enumerate(months) if m.endswith("-01")]
     ax.set_xticks(jan_indices)
     ax.set_xticklabels([months[i][:4] for i in jan_indices], fontsize=11)
     ax.set_ylabel("Community share (%)", fontsize=12)
-    fig.suptitle(f"Community Share: {pct_smooth[0]:.0f}% to {pct_smooth[-1]:.0f}%" +
-                 (" (PRs)" if pr_only else ""),
-                 fontsize=16, fontweight="bold", y=1.02)
-    ax.set_title("Share of pull requests from outside CERN, 3-month rolling avg." if pr_only else
-                 "Share of PRs and issues from outside CERN, 3-month rolling avg.",
-                 fontsize=11, color=DARK_GRAY, style="italic", pad=12)
+    fig.suptitle(
+        f"Community Share: {pct_smooth[0]:.0f}% to {pct_smooth[-1]:.0f}%"
+        + (" (PRs)" if pr_only else ""),
+        fontsize=16,
+        fontweight="bold",
+        y=1.02,
+    )
+    ax.set_title(
+        "Share of pull requests from outside CERN, 3-month rolling avg."
+        if pr_only
+        else "Share of PRs and issues from outside CERN, 3-month rolling avg.",
+        fontsize=11,
+        color=DARK_GRAY,
+        style="italic",
+        pad=12,
+    )
     ax.yaxis.set_major_formatter(ticker.FormatStrFormatter("%.0f%%"))
     ax.legend(fontsize=11, loc="upper left")
     ax.spines["top"].set_visible(False)
@@ -323,12 +379,24 @@ def chart_community_share(db, pr_only=False):
     ax.set_ylim(0, max(pct) * 1.15)
 
     # Annotate endpoints of rolling average
-    ax.annotate(f"{pct_smooth[0]:.0f}%", (x_smooth[0], pct_smooth[0]),
-                textcoords="offset points", xytext=(10, 10), fontsize=11,
-                color=COMMUNITY_ORANGE, fontweight="bold")
-    ax.annotate(f"{pct_smooth[-1]:.0f}%", (x_smooth[-1], pct_smooth[-1]),
-                textcoords="offset points", xytext=(-35, 10), fontsize=11,
-                color=COMMUNITY_ORANGE, fontweight="bold")
+    ax.annotate(
+        f"{pct_smooth[0]:.0f}%",
+        (x_smooth[0], pct_smooth[0]),
+        textcoords="offset points",
+        xytext=(10, 10),
+        fontsize=11,
+        color=COMMUNITY_ORANGE,
+        fontweight="bold",
+    )
+    ax.annotate(
+        f"{pct_smooth[-1]:.0f}%",
+        (x_smooth[-1], pct_smooth[-1]),
+        textcoords="offset points",
+        xytext=(-35, 10),
+        fontsize=11,
+        color=COMMUNITY_ORANGE,
+        fontweight="bold",
+    )
     savefig(fig, f"02_community_share{suffix}")
 
 
@@ -344,19 +412,33 @@ def chart_distinct_contributors(db, pr_only=False):
     fig, ax = plt.subplots(figsize=(10, 6))
     x = np.arange(len(years))
     w = 0.35
-    bars_community = ax.bar(x - w/2, community, w, color=COMMUNITY_ORANGE, label="Community")
-    bars_cern = ax.bar(x + w/2, cern, w, color=CERN_BLUE, label="CERN")
+    bars_community = ax.bar(
+        x - w / 2, community, w, color=COMMUNITY_ORANGE, label="Community"
+    )
+    bars_cern = ax.bar(x + w / 2, cern, w, color=CERN_BLUE, label="CERN")
 
     ax.bar_label(bars_community, padding=3, fontsize=10)
     ax.bar_label(bars_cern, padding=3, fontsize=10)
     ax.set_xticks(x)
     ax.set_xticklabels(years, fontsize=11)
-    ax.set_ylabel("Distinct PR authors" if pr_only else "Distinct contributors", fontsize=12)
-    fig.suptitle("Active Code Contributors per Year" + (" (PRs)" if pr_only else ""),
-                 fontsize=16, fontweight="bold", y=1.02)
-    ax.set_title("Distinct PR authors from CERN and the community" if pr_only else
-                 "Distinct contributors (PRs and issues) from CERN and the community",
-                 fontsize=11, color=DARK_GRAY, style="italic", pad=12)
+    ax.set_ylabel(
+        "Distinct PR authors" if pr_only else "Distinct contributors", fontsize=12
+    )
+    fig.suptitle(
+        "Active Code Contributors per Year" + (" (PRs)" if pr_only else ""),
+        fontsize=16,
+        fontweight="bold",
+        y=1.02,
+    )
+    ax.set_title(
+        "Distinct PR authors from CERN and the community"
+        if pr_only
+        else "Distinct contributors (PRs and issues) from CERN and the community",
+        fontsize=11,
+        color=DARK_GRAY,
+        style="italic",
+        pad=12,
+    )
     ax.legend(fontsize=12)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
@@ -383,15 +465,29 @@ def chart_top_affiliations(db, pr_only=False):
         ax.barh(y, issues, left=prs, color=COMMUNITY_ORANGE, alpha=0.8, label="Issues")
 
     ax.set_yticks(y)
-    ax.set_yticklabels([f"{n}  ({c} {'person' if c == 1 else 'people'})"
-                        for n, c in zip(names, contributors)], fontsize=11)
+    ax.set_yticklabels(
+        [
+            f"{n}  ({c} {'person' if c == 1 else 'people'})"
+            for n, c in zip(names, contributors)
+        ],
+        fontsize=11,
+    )
     ax.set_xlabel("Pull Requests" if pr_only else "Contributions", fontsize=12)
-    fig.suptitle("Where Community Contributions Come From" +
-                 (" (PRs)" if pr_only else ""),
-                 fontsize=16, fontweight="bold", y=1.02)
-    ax.set_title("Top institutions outside CERN, by PRs and issues" if not pr_only else
-                 "Top institutions outside CERN, by pull requests",
-                 fontsize=11, color=DARK_GRAY, style="italic", pad=12)
+    fig.suptitle(
+        "Where Community Contributions Come From" + (" (PRs)" if pr_only else ""),
+        fontsize=16,
+        fontweight="bold",
+        y=1.02,
+    )
+    ax.set_title(
+        "Top institutions outside CERN, by PRs and issues"
+        if not pr_only
+        else "Top institutions outside CERN, by pull requests",
+        fontsize=11,
+        color=DARK_GRAY,
+        style="italic",
+        pad=12,
+    )
     ax.legend(loc="lower right", fontsize=11)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
@@ -413,18 +509,23 @@ def chart_new_contributors(db, pr_only=False):
     fig, ax = plt.subplots(figsize=(10, 6))
     x = np.arange(len(years))
     w = 0.35
-    bars_community = ax.bar(x - w/2, community, w, color=COMMUNITY_ORANGE, label="Community")
-    bars_cern = ax.bar(x + w/2, cern, w, color=CERN_BLUE, label="CERN")
+    bars_community = ax.bar(
+        x - w / 2, community, w, color=COMMUNITY_ORANGE, label="Community"
+    )
+    bars_cern = ax.bar(x + w / 2, cern, w, color=CERN_BLUE, label="CERN")
 
     ax.bar_label(bars_community, padding=3, fontsize=10)
     ax.bar_label(bars_cern, padding=3, fontsize=10)
     ax.set_xticks(x)
     ax.set_xticklabels(years, fontsize=11)
-    ax.set_ylabel("First-time PR authors" if pr_only else "First-time contributors",
-                   fontsize=12)
-    ax.set_title(f"New PR Authors per Year{label}" if pr_only else
-                 "New Contributors per Year",
-                 fontsize=16, fontweight="bold")
+    ax.set_ylabel(
+        "First-time PR authors" if pr_only else "First-time contributors", fontsize=12
+    )
+    ax.set_title(
+        f"New PR Authors per Year{label}" if pr_only else "New Contributors per Year",
+        fontsize=16,
+        fontweight="bold",
+    )
     ax.legend(fontsize=12)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
@@ -444,12 +545,28 @@ def chart_prs_vs_issues(db):
     comm_issues = [data[y]["Community"]["issue"] for y in years]
 
     fig, ax = plt.subplots(figsize=(12, 6))
-    ax.bar(x + w/2, cern_prs, w, color=CERN_BLUE, alpha=0.9, label="CERN PRs")
-    ax.bar(x + w/2, cern_issues, w, bottom=cern_prs, color=CERN_BLUE, alpha=0.4,
-           label="CERN Issues")
-    ax.bar(x - w/2, comm_prs, w, color=COMMUNITY_ORANGE, alpha=0.9, label="Community PRs")
-    ax.bar(x - w/2, comm_issues, w, bottom=comm_prs, color=COMMUNITY_ORANGE, alpha=0.4,
-           label="Community Issues")
+    ax.bar(x + w / 2, cern_prs, w, color=CERN_BLUE, alpha=0.9, label="CERN PRs")
+    ax.bar(
+        x + w / 2,
+        cern_issues,
+        w,
+        bottom=cern_prs,
+        color=CERN_BLUE,
+        alpha=0.4,
+        label="CERN Issues",
+    )
+    ax.bar(
+        x - w / 2, comm_prs, w, color=COMMUNITY_ORANGE, alpha=0.9, label="Community PRs"
+    )
+    ax.bar(
+        x - w / 2,
+        comm_issues,
+        w,
+        bottom=comm_prs,
+        color=COMMUNITY_ORANGE,
+        alpha=0.4,
+        label="Community Issues",
+    )
 
     ax.set_xticks(x)
     ax.set_xticklabels(years, fontsize=11)
@@ -472,8 +589,8 @@ def chart_merged_closed(db):
     # Merged PRs
     cm = [merged.get(y, {"CERN": 0, "Community": 0})["CERN"] for y in years]
     comm_m = [merged.get(y, {"CERN": 0, "Community": 0})["Community"] for y in years]
-    b1 = ax1.bar(x - w/2, comm_m, w, color=COMMUNITY_ORANGE, label="Community")
-    b2 = ax1.bar(x + w/2, cm, w, color=CERN_BLUE, label="CERN")
+    b1 = ax1.bar(x - w / 2, comm_m, w, color=COMMUNITY_ORANGE, label="Community")
+    b2 = ax1.bar(x + w / 2, cm, w, color=CERN_BLUE, label="CERN")
     ax1.bar_label(b1, padding=2, fontsize=9)
     ax1.bar_label(b2, padding=2, fontsize=9)
     ax1.set_xticks(x)
@@ -486,8 +603,8 @@ def chart_merged_closed(db):
     # Closed Issues
     cc = [closed.get(y, {"CERN": 0, "Community": 0})["CERN"] for y in years]
     comm_c = [closed.get(y, {"CERN": 0, "Community": 0})["Community"] for y in years]
-    b3 = ax2.bar(x - w/2, comm_c, w, color=COMMUNITY_ORANGE, label="Community")
-    b4 = ax2.bar(x + w/2, cc, w, color=CERN_BLUE, label="CERN")
+    b3 = ax2.bar(x - w / 2, comm_c, w, color=COMMUNITY_ORANGE, label="Community")
+    b4 = ax2.bar(x + w / 2, cc, w, color=CERN_BLUE, label="CERN")
     ax2.bar_label(b3, padding=2, fontsize=9)
     ax2.bar_label(b4, padding=2, fontsize=9)
     ax2.set_xticks(x)
@@ -497,8 +614,12 @@ def chart_merged_closed(db):
     ax2.spines["top"].set_visible(False)
     ax2.spines["right"].set_visible(False)
 
-    fig.suptitle("Accepted Contributions: CERN vs Community",
-                 fontsize=16, fontweight="bold", y=1.02)
+    fig.suptitle(
+        "Accepted Contributions: CERN vs Community",
+        fontsize=16,
+        fontweight="bold",
+        y=1.02,
+    )
     fig.tight_layout()
     savefig(fig, "07_merged_closed")
 
@@ -524,7 +645,7 @@ def chart_donut(db, pr_only=False):
 
     labels = ["CERN"] + [r[0] for r in top] + ["Other"]
     sizes = [cern_total] + [r[1] for r in top] + [other]
-    colors = [CERN_BLUE] + AFFILIATION_COLORS[:len(top)] + [LIGHT_GRAY]
+    colors = [CERN_BLUE] + AFFILIATION_COLORS[: len(top)] + [LIGHT_GRAY]
 
     fig, ax = plt.subplots(figsize=(10, 10))
     wedges, texts, autotexts = ax.pie(
@@ -543,15 +664,28 @@ def chart_donut(db, pr_only=False):
 
     # Legend on the side
     ax.legend(
-        wedges, [f"{l}  ({s:,})" for l, s in zip(labels, sizes)],
-        loc="center left", bbox_to_anchor=(1.0, 0.5), fontsize=11,
+        wedges,
+        [f"{l}  ({s:,})" for l, s in zip(labels, sizes)],
+        loc="center left",
+        bbox_to_anchor=(1.0, 0.5),
+        fontsize=11,
         frameon=False,
     )
-    fig.suptitle("Who Contributes to Invenio" + (" (PRs)" if pr_only else ""),
-                 fontsize=16, fontweight="bold", y=1.02)
-    ax.set_title("All contributions by affiliation, 2021–2025" if not pr_only else
-                 "Pull requests by affiliation, 2021–2025",
-                 fontsize=11, color=DARK_GRAY, style="italic", pad=12)
+    fig.suptitle(
+        "Who Contributes to Invenio" + (" (PRs)" if pr_only else ""),
+        fontsize=16,
+        fontweight="bold",
+        y=1.02,
+    )
+    ax.set_title(
+        "All contributions by affiliation, 2021–2025"
+        if not pr_only
+        else "Pull requests by affiliation, 2021–2025",
+        fontsize=11,
+        color=DARK_GRAY,
+        style="italic",
+        pad=12,
+    )
     savefig(fig, f"08_donut{suffix}")
 
 
@@ -559,7 +693,9 @@ def chart_bar_race(db, pr_only=False):
     """9. Animated bar chart race — cumulative contributions over time."""
     suffix = "_prs" if pr_only else ""
     label = " (PRs Only)" if pr_only else ""
-    top_names, frames = query_monthly_cumulative_by_affiliation(db, top_n=10, pr_only=pr_only)
+    top_names, frames = query_monthly_cumulative_by_affiliation(
+        db, top_n=10, pr_only=pr_only
+    )
 
     # Institutional colors (use short names since bars use those)
     colors = {
@@ -612,27 +748,53 @@ def chart_bar_race(db, pr_only=False):
 
         # Value labels
         for i, (bar, v) in enumerate(zip(bars, vals)):
-            ax.text(v + global_max * 0.008, i, f"{v:,}",
-                    va="center", fontsize=10, color=DARK_GRAY)
+            ax.text(
+                v + global_max * 0.008,
+                i,
+                f"{v:,}",
+                va="center",
+                fontsize=10,
+                color=DARK_GRAY,
+            )
 
-        ax.set_title(f"Cumulative PRs by Affiliation{label}" if pr_only else
-                     "Cumulative Contributions by Affiliation",
-                     fontsize=16, fontweight="bold", pad=10)
+        ax.set_title(
+            f"Cumulative PRs by Affiliation{label}"
+            if pr_only
+            else "Cumulative Contributions by Affiliation",
+            fontsize=16,
+            fontweight="bold",
+            pad=10,
+        )
         ax.set_xlabel("Total PRs" if pr_only else "Total contributions", fontsize=12)
 
         # Month + total watermark
-        ax.text(0.98, 0.05, month, transform=ax.transAxes,
-                fontsize=28, fontweight="bold", color=LIGHT_GRAY,
-                ha="right", va="bottom")
-        ax.text(0.98, 0.15, f"Total: {total:,}", transform=ax.transAxes,
-                fontsize=14, color=DARK_GRAY, ha="right", va="bottom")
+        ax.text(
+            0.98,
+            0.05,
+            month,
+            transform=ax.transAxes,
+            fontsize=28,
+            fontweight="bold",
+            color=LIGHT_GRAY,
+            ha="right",
+            va="bottom",
+        )
+        ax.text(
+            0.98,
+            0.15,
+            f"Total: {total:,}",
+            transform=ax.transAxes,
+            fontsize=14,
+            color=DARK_GRAY,
+            ha="right",
+            va="bottom",
+        )
 
         ax.spines["top"].set_visible(False)
         ax.spines["right"].set_visible(False)
         ax.set_xlim(0, global_max * 1.12)
 
-    anim = FuncAnimation(fig, animate, frames=len(sampled),
-                         interval=180, repeat=False)
+    anim = FuncAnimation(fig, animate, frames=len(sampled), interval=180, repeat=False)
     OUT_DIR.mkdir(exist_ok=True)
     anim.save(OUT_DIR / f"09_bar_race{suffix}.gif", writer=PillowWriter(fps=6))
     plt.close(fig)
@@ -654,7 +816,6 @@ def _query_team_rates(db, pr_only=False):
         GROUP BY u.affiliation, year
     """).fetchall()
 
-    from collections import defaultdict
     yearly = defaultdict(list)
     for aff, _year, total, contributors in rows:
         yearly[aff].append((total, contributors))
@@ -677,8 +838,7 @@ def chart_productivity(db, pr_only=False):
     unit = "PRs" if pr_only else "contributions"
     data = _query_team_rates(db, pr_only=pr_only)
 
-    plot_data = [(aff, rate, team)
-                 for aff, (rate, team) in data.items()]
+    plot_data = [(aff, rate, team) for aff, (rate, team) in data.items()]
     plot_data.sort(key=lambda x: x[1])  # ascending (highest at top)
 
     names = [d[0] for d in plot_data]
@@ -692,18 +852,38 @@ def chart_productivity(db, pr_only=False):
 
     ax.set_yticks(y)
     ax.set_yticklabels(
-        [f"{n}  ({t:.0f} {'person' if t < 1.5 else 'people'})"
-         for n, t in zip(names, teams)], fontsize=11)
+        [
+            f"{n}  ({t:.0f} {'person' if t < 1.5 else 'people'})"
+            for n, t in zip(names, teams)
+        ],
+        fontsize=11,
+    )
 
     for i, rate in enumerate(rates):
-        ax.text(rate + max(rates) * 0.01, i, f"{rate:.0f}",
-                va="center", fontsize=10, fontweight="bold", color=DARK_GRAY)
+        ax.text(
+            rate + max(rates) * 0.01,
+            i,
+            f"{rate:.0f}",
+            va="center",
+            fontsize=10,
+            fontweight="bold",
+            color=DARK_GRAY,
+        )
 
     ax.set_xlabel(f"Avg. {unit} per person, per year", fontsize=12)
-    fig.suptitle("Contributions per Person" + (" (PRs)" if pr_only else ""),
-                 fontsize=16, fontweight="bold", y=1.02)
-    ax.set_title("Avg. yearly contributions per active contributor",
-                 fontsize=11, color=DARK_GRAY, style="italic", pad=12)
+    fig.suptitle(
+        "Contributions per Person" + (" (PRs)" if pr_only else ""),
+        fontsize=16,
+        fontweight="bold",
+        y=1.02,
+    )
+    ax.set_title(
+        "Avg. yearly contributions per active contributor",
+        fontsize=11,
+        color=DARK_GRAY,
+        style="italic",
+        pad=12,
+    )
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
     ax.set_xlim(0, max(rates) * 1.15)
@@ -713,8 +893,7 @@ def chart_productivity(db, pr_only=False):
 def _dot_strip_data(db, pr_only=False):
     """Shared data for dot-strip variants."""
     data = _query_team_rates(db, pr_only=pr_only)
-    plot_data = [(aff, rate, round(team))
-                 for aff, (rate, team) in data.items()]
+    plot_data = [(aff, rate, round(team)) for aff, (rate, team) in data.items()]
     plot_data.sort(key=lambda x: x[1])
     return plot_data
 
@@ -767,9 +946,16 @@ def chart_dot_strip(db, pr_only=False):
             n_in_this_row = min(cols_per_row, team - r * cols_per_row)
             x = rate + (c - (n_in_this_row - 1) / 2) * dx_gap
             y = row + (r - (n_rows - 1) / 2) * dy_gap
-            ax.scatter(x, y, s=DOT_SIZE, color=color,
-                       alpha=0.85, edgecolors="white", linewidth=1.2,
-                       zorder=3)
+            ax.scatter(
+                x,
+                y,
+                s=DOT_SIZE,
+                color=color,
+                alpha=0.85,
+                edgecolors="white",
+                linewidth=1.2,
+                zorder=3,
+            )
 
     ax.set_yticks(range(len(names)))
     ax.set_yticklabels(names, fontsize=12)
@@ -779,21 +965,38 @@ def chart_dot_strip(db, pr_only=False):
         # Rightmost dot position
         last_row_count = team - (n_rows - 1) * cols_per_row
         rightmost_col = max(cols_per_row, last_row_count) - 1
-        rightmost_x = rate + (rightmost_col - (min(cols_per_row, team) - 1) / 2) * dx_gap
-        ax.text(rightmost_x + max_rate * 0.025, row,
-                f"{rate:.0f}",
-                va="center", fontsize=10, color=DARK_GRAY,
-                fontweight="bold")
+        rightmost_x = (
+            rate + (rightmost_col - (min(cols_per_row, team) - 1) / 2) * dx_gap
+        )
+        ax.text(
+            rightmost_x + max_rate * 0.025,
+            row,
+            f"{rate:.0f}",
+            va="center",
+            fontsize=10,
+            color=DARK_GRAY,
+            fontweight="bold",
+        )
 
     ax.set_axisbelow(True)
     ax.xaxis.grid(True, alpha=0.15, linewidth=0.8)
 
     ax.set_xlabel(f"Avg. {unit} per person, per year", fontsize=12)
-    fig.suptitle("Small Teams, Big Impact" + (" (PRs)" if pr_only else ""),
-                 fontsize=18, fontweight="bold", y=0.96)
-    ax.set_title("each dot is one active contributor per year (pull requests only)" if pr_only else
-                 "each dot is one active contributor per year (PRs and issues)",
-                 fontsize=11, color=DARK_GRAY, style="italic", pad=12)
+    fig.suptitle(
+        "Small Teams, Big Impact" + (" (PRs)" if pr_only else ""),
+        fontsize=18,
+        fontweight="bold",
+        y=0.96,
+    )
+    ax.set_title(
+        "each dot is one active contributor per year (pull requests only)"
+        if pr_only
+        else "each dot is one active contributor per year (PRs and issues)",
+        fontsize=11,
+        color=DARK_GRAY,
+        style="italic",
+        pad=12,
+    )
 
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
@@ -805,6 +1008,7 @@ def chart_dot_strip(db, pr_only=False):
 
 
 # ── Main ────────────────────────────────────────────────────────────
+
 
 def generate_set(db, pr_only=False):
     """Generate all parameterized charts for a given mode."""
@@ -821,10 +1025,11 @@ def generate_set(db, pr_only=False):
 
 def generate_narrative():
     """Build curated narrative set from the generated charts."""
-    import shutil
+
     narr = OUT_DIR / "narrative"
     narr.mkdir(exist_ok=True)
     # (target name, source chart file)
+    # fmt: off
     mapping = [
         ("1_who_contributes.png",          "08_donut_prs.png"),
         ("2_five_years.png",               "01_stacked_area.png"),
@@ -834,6 +1039,7 @@ def generate_narrative():
         ("6_bar_race.gif",                 "09_bar_race_prs.gif"),
         ("7_small_teams.png",              "11_dot_strip_prs.png"),
     ]
+    # fmt: on
     for target, source in mapping:
         src = OUT_DIR / source
         if src.exists():
