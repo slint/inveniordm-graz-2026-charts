@@ -1,0 +1,10 @@
+[project]
+name = "inveniordm-contribution-charts"
+version = "0.1.0"
+description = "Contribution analysis and charts for the InvenioRDM project"
+requires-python = ">=3.10"
+dependencies = [
+    "matplotlib",
+    "numpy",
+    "pillow",
+]
