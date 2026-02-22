@@ -890,11 +890,13 @@ def chart_productivity(db, pr_only=False):
     savefig(fig, f"10_productivity{suffix}")
 
 
-def _dot_strip_data(db, pr_only=False):
+def _dot_strip_data(db, top_n=6, pr_only=False):
     """Shared data for dot-strip variants."""
     data = _query_team_rates(db, pr_only=pr_only)
     plot_data = [(aff, rate, round(team)) for aff, (rate, team) in data.items()]
-    plot_data.sort(key=lambda x: x[1])
+    plot_data.sort(key=lambda x: x[1], reverse=True)
+    plot_data = plot_data[:top_n]
+    plot_data.sort(key=lambda x: x[1])  # back to ascending for plotting
     return plot_data
 
 
@@ -1002,7 +1004,8 @@ def chart_dot_strip(db, pr_only=False):
     ax.spines["right"].set_visible(False)
     ax.spines["left"].set_visible(False)
     ax.tick_params(left=False)
-    ax.set_xlim(0, max_rate * 1.22)
+    min_rate = min(rates)
+    ax.set_xlim(min_rate * 0.8, max_rate * 1.22)
     ax.set_ylim(-0.8, len(names) - 0.2)
     savefig(fig, f"11_dot_strip{suffix}")
 
